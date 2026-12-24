@@ -16,12 +16,13 @@ const COLORS = [ // [kolor główny, drugi kolor przejścia]
   ['#C5E89A', '#7FDDB0'], ['#6FD6CF', '#6DB4F2'], ['#8DB4FA', '#A79BF8'],
   ['#B9A2F7', '#EC9FDC'], ['#F0A0CB', '#FFB099'], ['#FFB59A', '#F7DA8B'],
 ];
+const LOOKS = ['Linie', 'Noc', 'Warstwy']; // wzory okładek, rysuje je drawing()
 const TIMES = [15, 30, 45];
 const FREQ = { d: 'codziennie', 5: '5 razy w tygodniu', 3: '3 razy w tygodniu', 2: '2 razy w tygodniu', b: 'co 2 tygodnie' };
 
 // goals: cele, log: sesje (g = id celu, d = dzień, m = minuty), park: myśli na później, run: trwająca sesja
 const fresh = () => ({
-  goals: [1, 2].map((n) => ({ id: 'g' + n, name: 'Cel ' + n, color: n - 1, min: 15, freq: 'd', next: '', unnamed: true })),
+  goals: [1, 2].map((n) => ({ id: 'g' + n, name: 'Cel ' + n, color: n - 1, look: n - 1, min: 15, freq: 'd', next: '', unnamed: true })),
   log: [], park: [], picked: null, run: null,
 });
 
@@ -31,7 +32,7 @@ function clean(x) {
   const minutes = (v) => Math.min(600, Math.max(1, Math.round(+v) || 15));
   const goals = x.goals.filter((g) => g && g.id && g.name).map((g) => ({
     id: String(g.id), name: String(g.name).slice(0, 32), next: String(g.next || '').slice(0, 70),
-    color: COLORS[g.color] ? +g.color : 0, min: minutes(g.min), freq: FREQ[g.freq] ? String(g.freq) : 'd', unnamed: !!g.unnamed,
+    color: COLORS[g.color] ? +g.color : 0, look: LOOKS[g.look] ? +g.look : 0, min: minutes(g.min), freq: FREQ[g.freq] ? String(g.freq) : 'd', unnamed: !!g.unnamed,
   }));
   const known = new Set(goals.map((g) => g.id));
   const log = x.log.filter((s) => s && known.has(String(s.g)) && /^\d{4}-\d\d-\d\d$/.test(s.d))
@@ -128,14 +129,24 @@ function ring(x, form, cx, cy, R, line, part = 1) { // part: jaka część okrę
   x.stroke();
 }
 function drawing(x, g, cx, cy, R, ink) {
-  const form = shape(g.id), done = sessions(g.id).length, all = Math.max(26, done + 8);
-  const lines = Math.min(Math.floor(R / 5.4), all), bold = done ? Math.max(1, Math.round((done / all) * lines)) : 0;
-  x.strokeStyle = x.fillStyle = ink;
-  for (let k = 1; k <= lines; k++) {
-    x.globalAlpha = k <= bold ? 1 : 0.72; x.lineWidth = k <= bold ? 3 : 1.7;
-    ring(x, form, cx, cy, 4 + ((R - 4) * k) / lines, k);
+  const form = shape(g.id), done = g.demo || sessions(g.id).length, all = Math.max(26, done + 8);
+  const lines = Math.min(Math.floor(R / (g.look ? 9 : 5.4)), all), bold = done ? Math.max(1, Math.round((done / all) * lines)) : 0;
+  const step = (R - 4) / lines;
+  let paint = () => ink;
+  if (g.look === 1) { // Noc: świecące linie z przejściem koloru
+    const glow = x.createLinearGradient(cx - R * 0.7, cy - R * 0.7, cx + R * 0.7, cy + R * 0.7);
+    COLORS[g.color].forEach((c, i) => glow.addColorStop(i, c));
+    paint = () => glow;
   }
-  x.globalAlpha = 1; x.beginPath(); x.arc(cx, cy, 3, 0, 7); x.fill();
+  if (g.look === 2) paint = (k) => COLORS[(g.color + Math.floor(((lines - k) * COLORS.length) / lines)) % COLORS.length][0]; // Warstwy: od koloru celu przez całą paletę
+  for (let k = lines; k >= 1; k--) {
+    const on = k <= bold;
+    x.strokeStyle = paint(k);
+    x.globalAlpha = on ? 1 : [0.72, 0.6, 0.55][g.look || 0];
+    x.lineWidth = [on ? 3 : 1.7, on ? step * 0.58 : 1.8, on ? step * 1.4 : step * 0.6][g.look || 0];
+    ring(x, form, cx, cy, 4 + step * k, k);
+  }
+  x.fillStyle = paint(1); x.globalAlpha = 1; x.beginPath(); x.arc(cx, cy, 3, 0, 7); x.fill();
 }
 function drawCovers() {
   app.querySelectorAll('canvas[data-goal]').forEach((el) => {
@@ -148,6 +159,12 @@ function drawCovers() {
       fade.addColorStop(0, '#000'); fade.addColorStop(0.45, '#000'); fade.addColorStop(1, '#0000');
       x.fillStyle = fade; x.fillRect(0, 0, w, h);
     }
+  });
+}
+function drawLooks() { // małe podglądy wzorów przy edycji celu
+  app.querySelectorAll('canvas[data-look]').forEach((el) => {
+    const [x, w, h] = canvas(el), look = +el.dataset.look;
+    drawing(x, { id: ui.edit.id || 'nowy', color: ui.edit.color, look, demo: 14 }, w / 2, h / 2, h * 0.62, '#12161a');
   });
 }
 function drawSession(part) { // rysunek w trakcie sesji: nowe pasmo rośnie razem z czasem
@@ -198,7 +215,7 @@ const current = () => goal(S.picked) || S.goals.find((g) => g.freq !== 'b' && !w
 
 function cover(g, action, cls = '') {
   const done = total(S.log.filter((s) => s.g === g.id && s.d === today())), min = done || (isBack() ? 15 : g.min), name = esc(g.name);
-  return `<div class="cov ${cls}" data-id="${g.id}" style="${colors(g)}"><canvas data-goal="${g.id}"></canvas>
+  return `<div class="cov ${g.look ? 'dark' : ''} ${cls}" data-id="${g.id}" style="${colors(g)}"><canvas data-goal="${g.id}"></canvas>
     <button class="hit" data-a="${action}" data-v="${g.id}" aria-label="${name}"></button>
     ${action === 'pick' ? `<button class="nm" data-a="edit" data-v="${g.id}" aria-label="Zmień nazwę: ${name}"><b>${name}</b><span>${icon('pen')}${g.unnamed ? 'Nazwij' : ''}</span></button>` : `<b>${name}</b>`}
     <em><strong class="cm">${min} min</strong>${done ? 'zrobione dziś' : g.freq === 'b' ? due(g) : 'na dziś'}</em>
@@ -332,7 +349,8 @@ const SHEETS = {
       <div><label style="margin-bottom:6px">Ile minut?</label>${timeChips(e.min, e.own, 'editMinutes')}
         ${e.own ? `<input class="in" id="eMin" type="number" inputmode="numeric" min="1" max="300" required value="${e.min}" aria-label="Własny czas w minutach">` : ''}</div>
       <label>Jak często?<select class="in" id="eFreq">${['d', '5', '3', '2', 'b'].map((k) => `<option value="${k}" ${e.freq === k ? 'selected' : ''}>${FREQ[k]}</option>`).join('')}</select></label>
-      <div><label>Okładka</label><div class="cols">${COLORS.map((_, i) => `<button type="button" data-a="editColor" data-v="${i}" aria-label="Kolor ${i + 1}" aria-pressed="${e.color === i}" style="${colors({ color: i })}"></button>`).join('')}</div></div>
+      <div><label>Wzór okładki</label><div class="looks">${LOOKS.map((name, i) => `<button type="button" data-a="editLook" data-v="${i}" aria-pressed="${e.look === i}" style="${colors(e)}"><canvas class="${i ? 'dark' : ''}" data-look="${i}"></canvas>${name}</button>`).join('')}</div></div>
+      <div><label>Kolor</label><div class="cols">${COLORS.map((_, i) => `<button type="button" data-a="editColor" data-v="${i}" aria-label="Kolor ${i + 1}" aria-pressed="${e.color === i}" style="${colors({ color: i })}"></button>`).join('')}</div></div>
       <button class="cta">Zapisz</button>
       ${e.id ? `<button type="button" class="red" data-a="removeGoal">${ui.sure ? 'Usunąć razem z historią? Dotknij ponownie' : 'Usuń cel'}</button>` : ''}`, 'fEdit');
   },
@@ -406,7 +424,7 @@ function draw() {
   app.innerHTML = screen() + (ui.sheet ? SHEETS[ui.sheet]() : '');
   if (ui.keepScroll !== false && app.querySelector('.scr')) app.querySelector('.scr').scrollTop = scroll;
   ui.keepScroll = true;
-  drawCovers(); setUpCarousel(); showMinutes();
+  drawCovers(); drawLooks(); setUpCarousel(); showMinutes();
   if ($('art')) { const [x, w, h] = canvas($('art')), g = goal(ui.id); drawing(x, g, w / 2, h / 2, h * 0.42, COLORS[g.color][0]); }
   if (ui.focus) { ui.focus = false; const el = $('eName') || $('value'); if (el) { el.focus(); el.select(); } }
   if (S.run) tick(); else if (ui.done) drawFinished();
@@ -480,9 +498,10 @@ const ACTIONS = {
   edit: (v) => {
     const g = goal(v); ui.sure = false; ui.sheet = 'edit'; ui.focus = !g || g.unnamed;
     ui.edit = g ? { ...g, name: g.unnamed ? '' : g.name, own: !TIMES.includes(g.min) }
-      : { name: '', next: '', min: 15, own: false, freq: 'd', color: S.goals.length % COLORS.length };
+      : { name: '', next: '', min: 15, own: false, freq: 'd', color: S.goals.length % COLORS.length, look: S.goals.length % LOOKS.length };
   },
   editMinutes: (v) => { readEdit(); ui.edit.own = v === 'own'; if (v !== 'own') ui.edit.min = +v; },
+  editLook: (v) => { readEdit(); ui.edit.look = +v; },
   editColor: (v) => { readEdit(); ui.edit.color = +v; },
   removeGoal: () => {
     readEdit(); if (!ui.sure) { ui.sure = true; return; }

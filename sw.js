@@ -1,6 +1,6 @@
 // Dzięki temu plikowi aplikacja działa bez internetu.
 // Najpierw próbuje pobrać świeżą wersję, a gdy sieci nie ma (albo jest wolna), bierze zapisaną kopię.
-const CACHE = 'slad-v1';
+const CACHE = 'slad-v2';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'fonts/inter-latin-wght-normal.woff2', 'fonts/inter-latin-ext-wght-normal.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];

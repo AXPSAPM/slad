@@ -17,7 +17,7 @@ Nie ma bibliotek ani kompilacji. Otwórz folder dowolnym serwerem, np. `python3 
 | --- | --- |
 | kolory okładek i czasy do wyboru | `COLORS` i `TIMES` na początku `app.js` |
 | zasadę serii | `streak()` w `app.js` |
-| wzór na okładce | `shape()` i `drawing()` w `app.js` |
+| wzory okładek | `LOOKS`, `shape()` i `drawing()` w `app.js` |
 | teksty i układ ekranów | część 4 w `app.js` |
 | wygląd | `styles.css` |
 
